@@ -1,0 +1,36 @@
+# Dependencies
+node_modules/
+**/node_modules/
+
+# Environment variables
+.env
+.env.local
+.env.*.local
+
+# Build output
+dist/
+build/
+**/dist/
+**/build/
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Editor
+.vscode/
+.idea/
+
+# SSL Certificates
+backend/certificates/*.pem
+backend/certificates/*.key
+backend/certificates/*.crt
+backend/certificates/*.cert
+
+# Lock files (optional — remove these lines if you want to keep them)
+# package-lock.json
