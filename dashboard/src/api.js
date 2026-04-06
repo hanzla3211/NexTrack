@@ -55,5 +55,7 @@ export const api = {
     orders:     (params) => request(`/api/stats/orders?${qs(params)}`),
     timeseries: (params) => request(`/api/stats/timeseries?${qs(params)}`),
     breakdown:  (params) => request(`/api/stats/breakdown?${qs(params)}`),
+    activity:   (params) => request(`/api/stats/activity?${qs(params)}`),
+    search:     (params) => request(`/api/stats/search?${qs(params)}`),
   },
 };

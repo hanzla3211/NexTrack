@@ -24,16 +24,27 @@ export default function Login() {
   };
 
   return (
-    <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '2rem' }}>
-      <div style={{ width: '100%', maxWidth: 400 }}>
-        <h1 style={{
-          fontFamily: 'Syne, sans-serif', fontSize: '1.6rem', fontWeight: 800, marginBottom: '0.25rem',
-          background: 'linear-gradient(135deg, #6C63FF, #00D2FF)',
-          WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent',
-        }}>NexTrack</h1>
-        <p style={{ color: 'var(--muted)', fontSize: '0.85rem', marginBottom: '2rem' }}>Sign in to your dashboard</p>
+    <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '2rem', background: 'var(--bg)' }}>
+      <div style={{ width: '100%', maxWidth: 420 }}>
+        {/* Logo */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', marginBottom: '2rem' }}>
+          <div style={{
+            width: 40, height: 40, borderRadius: 10, background: 'var(--accent)',
+            display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff',
+            fontWeight: 800, fontSize: '1rem',
+          }}>
+            N
+          </div>
+          <div>
+            <span style={{ fontWeight: 700, fontSize: '1.15rem', color: 'var(--text)' }}>NexTrack</span>
+            <p style={{ fontSize: '0.7rem', color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '0.08em', fontWeight: 600 }}>Analytics Platform</p>
+          </div>
+        </div>
 
-        <form onSubmit={handleSubmit} className="card" style={{ padding: '1.5rem' }}>
+        <h2 style={{ fontSize: '1.5rem', fontWeight: 700, color: 'var(--text)', marginBottom: '0.25rem' }}>Welcome back</h2>
+        <p style={{ color: 'var(--muted)', fontSize: '0.9rem', marginBottom: '1.75rem' }}>Sign in to your analytics dashboard</p>
+
+        <form onSubmit={handleSubmit} className="card" style={{ padding: '2rem' }}>
           <div className="form-group">
             <label className="form-label">Email</label>
             <input className="form-input" type="email" required placeholder="you@company.com"
@@ -41,17 +52,17 @@ export default function Login() {
           </div>
           <div className="form-group">
             <label className="form-label">Password</label>
-            <input className="form-input" type="password" required placeholder="********"
+            <input className="form-input" type="password" required placeholder="Enter your password"
               value={form.password} onChange={e => setForm(f => ({ ...f, password: e.target.value }))} />
           </div>
           {error && <p className="error-msg">{error}</p>}
-          <button type="submit" className="btn btn-primary" style={{ width: '100%', marginTop: '0.75rem' }} disabled={loading}>
+          <button type="submit" className="btn btn-primary" style={{ width: '100%', marginTop: '0.75rem', padding: '0.75rem' }} disabled={loading}>
             {loading ? 'Signing in...' : 'Sign In'}
           </button>
         </form>
 
-        <p style={{ textAlign: 'center', marginTop: '1.25rem', fontSize: '0.82rem', color: 'var(--muted)' }}>
-          Don't have an account? <Link to="/register" style={{ color: 'var(--accent)' }}>Create one</Link>
+        <p style={{ textAlign: 'center', marginTop: '1.5rem', fontSize: '0.85rem', color: 'var(--muted)' }}>
+          Don't have an account? <Link to="/register" style={{ color: 'var(--accent)', fontWeight: 500 }}>Create one</Link>
         </p>
       </div>
     </div>
