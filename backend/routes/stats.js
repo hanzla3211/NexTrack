@@ -59,15 +59,27 @@ router.get('/overview', async (req, res) => {
       FROM tracked_orders WHERE site_id = $1 ${ordDateFilter}
     `, ordParams);
 
+    // Active sessions: recently seen (heartbeat within last 2 min) or started very recently with no end yet
+    const activeQ = await pool.query(`
+      SELECT COUNT(*) AS active_sessions
+      FROM sessions WHERE site_id = $1
+        AND (
+          ended_at >= NOW() - INTERVAL '2 minutes'
+          OR (ended_at IS NULL AND started_at >= NOW() - INTERVAL '2 minutes')
+        )
+    `, [site_id]);
+
     const s = sessionsQ.rows[0];
     const o = ordQ.rows[0];
-    const totalSessions = parseInt(s.total_sessions) || 0;
-    const totalOrders   = parseInt(o.total_orders) || 0;
+    const totalSessions  = parseInt(s.total_sessions) || 0;
+    const totalOrders    = parseInt(o.total_orders) || 0;
+    const activeSessions = parseInt(activeQ.rows[0].active_sessions) || 0;
 
     res.json({
       success: true,
       data: {
         total_sessions:        totalSessions,
+        active_sessions:       activeSessions,
         unique_visitors:       parseInt(s.unique_visitors) || 0,
         total_page_views:      parseInt(pvQ.rows[0].total_page_views) || 0,
         total_orders:          totalOrders,
@@ -264,6 +276,126 @@ router.get('/breakdown', async (req, res) => {
   } catch (err) {
     console.error('GET /api/stats/breakdown error:', err);
     res.status(500).json({ success: false, error: 'Failed to fetch breakdown' });
+  }
+});
+
+// ── GET /api/stats/activity ──────────────────────────────────────────────────
+router.get('/activity', async (req, res) => {
+  try {
+    const { site_id, limit = 20 } = req.query;
+    if (!site_id) return res.status(400).json({ success: false, error: 'site_id required' });
+    if (!(await verifySite(site_id, req.user.userId))) return res.status(403).json({ success: false, error: 'Access denied' });
+
+    // 1. New visitors (non-return sessions)
+    const newVisitors = await pool.query(`
+      SELECT s.id, s.visitor_id, s.started_at AS ts, s.referrer, 'new_visitor' AS type
+      FROM sessions s
+      WHERE s.site_id = $1 AND s.is_return_visitor = false
+      ORDER BY s.started_at DESC LIMIT $2
+    `, [site_id, parseInt(limit)]);
+
+    // 2. Return visitors
+    const returnVisitors = await pool.query(`
+      SELECT s.id, s.visitor_id, s.started_at AS ts, v.total_sessions AS visit_count, 'return_visitor' AS type
+      FROM sessions s
+      JOIN visitors v ON v.site_id = s.site_id AND v.visitor_id = s.visitor_id
+      WHERE s.site_id = $1 AND s.is_return_visitor = true
+      ORDER BY s.started_at DESC LIMIT $2
+    `, [site_id, parseInt(limit)]);
+
+    // 3. Orders placed
+    const orders = await pool.query(`
+      SELECT id, visitor_id, order_id_ext, total_amount, currency, placed_at AS ts, 'order_placed' AS type
+      FROM tracked_orders
+      WHERE site_id = $1
+      ORDER BY placed_at DESC LIMIT $2
+    `, [site_id, parseInt(limit)]);
+
+    // 4. Cart abandoned: sessions with add_to_cart but no order_placed, that have ended
+    const abandoned = await pool.query(`
+      SELECT DISTINCT ON (e.session_id)
+        e.session_id AS id, e.visitor_id, e.timestamp AS ts,
+        COALESCE((e.properties->>'price')::numeric * COALESCE((e.properties->>'quantity')::numeric, 1), 0) AS cart_value,
+        'cart_abandoned' AS type
+      FROM events e
+      WHERE e.site_id = $1
+        AND e.event_name = 'add_to_cart'
+        AND e.session_id IS NOT NULL
+        AND NOT EXISTS (
+          SELECT 1 FROM events e2
+          WHERE e2.session_id = e.session_id AND e2.event_name = 'order_placed'
+        )
+        AND EXISTS (
+          SELECT 1 FROM sessions s
+          WHERE s.id = e.session_id AND s.ended_at IS NOT NULL
+        )
+      ORDER BY e.session_id, e.timestamp DESC
+      LIMIT $2
+    `, [site_id, parseInt(limit)]);
+
+    // Merge and sort by timestamp
+    const all = [
+      ...newVisitors.rows.map(r => ({ ...r, ts: new Date(r.ts).toISOString() })),
+      ...returnVisitors.rows.map(r => ({ ...r, ts: new Date(r.ts).toISOString() })),
+      ...orders.rows.map(r => ({ ...r, total_amount: parseFloat(r.total_amount) || 0, ts: new Date(r.ts).toISOString() })),
+      ...abandoned.rows.map(r => ({ ...r, cart_value: parseFloat(r.cart_value) || 0, ts: new Date(r.ts).toISOString() })),
+    ];
+
+    all.sort((a, b) => new Date(b.ts) - new Date(a.ts));
+
+    res.json({ success: true, data: all.slice(0, parseInt(limit)) });
+  } catch (err) {
+    console.error('GET /api/stats/activity error:', err);
+    res.status(500).json({ success: false, error: 'Failed to fetch activity' });
+  }
+});
+
+// ── GET /api/stats/search ────────────────────────────────────────────────────
+router.get('/search', async (req, res) => {
+  try {
+    const { site_id, q } = req.query;
+    if (!site_id) return res.status(400).json({ success: false, error: 'site_id required' });
+    if (!q || q.trim().length < 2) return res.json({ success: true, data: { sessions: [], visitors: [], events: [] } });
+    if (!(await verifySite(site_id, req.user.userId))) return res.status(403).json({ success: false, error: 'Access denied' });
+
+    const term = `%${q.trim().toLowerCase()}%`;
+
+    const sessionsQ = await pool.query(`
+      SELECT id, visitor_id, started_at, device, browser, country, city, landing_page
+      FROM sessions WHERE site_id = $1
+        AND (LOWER(id::text) LIKE $2 OR LOWER(visitor_id) LIKE $2 OR LOWER(ip::text) LIKE $2
+             OR LOWER(landing_page) LIKE $2 OR LOWER(country) LIKE $2 OR LOWER(city) LIKE $2
+             OR LOWER(user_email) LIKE $2)
+      ORDER BY started_at DESC LIMIT 5
+    `, [site_id, term]);
+
+    const visitorsQ = await pool.query(`
+      SELECT id, visitor_id, user_email, first_seen_at, total_sessions, total_orders, country, city
+      FROM visitors WHERE site_id = $1
+        AND (LOWER(visitor_id) LIKE $2 OR LOWER(user_email) LIKE $2
+             OR LOWER(country) LIKE $2 OR LOWER(city) LIKE $2)
+      ORDER BY last_seen_at DESC LIMIT 5
+    `, [site_id, term]);
+
+    const eventsQ = await pool.query(`
+      SELECT id, session_id, visitor_id, event_name, page_url, page_title, timestamp
+      FROM events WHERE site_id = $1
+        AND (LOWER(event_name) LIKE $2 OR LOWER(visitor_id) LIKE $2
+             OR LOWER(session_id::text) LIKE $2 OR LOWER(page_url) LIKE $2 OR LOWER(page_title) LIKE $2)
+      ORDER BY timestamp DESC LIMIT 5
+    `, [site_id, term]);
+
+    res.json({
+      success: true,
+      data: {
+        sessions: sessionsQ.rows,
+        visitors: visitorsQ.rows,
+        events: eventsQ.rows,
+      },
+    });
+  } catch (err) {
+    console.error('GET /api/stats/search error:', err);
+    res.status(500).json({ success: false, error: 'Failed to search' });
   }
 });
 
